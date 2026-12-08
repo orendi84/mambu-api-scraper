@@ -10,8 +10,15 @@ log = logging.getLogger(__name__)
 
 
 def fetch_resource_index(session, base_url):
-    """Fetch the list of all API resources from Mambu's discovery endpoint."""
-    url = f"{base_url}/api/swagger/resources"
+    """Fetch the list of all API resources from Mambu's discovery endpoint.
+
+    Uses {base_url}/api/openapi/resources (the Swagger v2 endpoint was removed
+    in Production). Each entry carries its path under resourcePaths[0].jsonPath;
+    it is copied to a top-level "jsonPath" so callers can keep using
+    resource.get("jsonPath"). A non-empty top-level jsonPath wins. Entries with
+    neither are returned unchanged. Returned entries are copies.
+    """
+    url = f"{base_url}/api/openapi/resources"
     log.info(f"Fetching resource index from {url}")
     resp = session.get(url, timeout=30)
     resp.raise_for_status()
@@ -29,11 +36,20 @@ def fetch_resource_index(session, base_url):
         raise RuntimeError(
             f"Unexpected resource index shape: expected list, got {type(resources).__name__}"
         )
-    log.info(f"Found {len(resources)} API resources")
-    return resources
+    normalized = []
+    for res in resources:
+        if isinstance(res, dict) and not res.get("jsonPath"):
+            paths = res.get("resourcePaths")
+            first = paths[0] if isinstance(paths, list) and paths else None
+            if isinstance(first, dict) and first.get("jsonPath"):
+                res = {**res, "jsonPath": first["jsonPath"]}
+        normalized.append(res)
+    log.info(f"Found {len(normalized)} API resources from /api/openapi/resources")
+    return normalized
 
 
 _OPENAPI_PATH_RE = re.compile(r"^json/([^/]+)_v(\d+)_swagger\.json$")
+_NEW_OPENAPI_PATH_RE = re.compile(r"^openapi/resources/[^/]+/v\d+$")
 
 
 def derive_openapi_path(json_path):
@@ -41,8 +57,11 @@ def derive_openapi_path(json_path):
 
     Example: json/clients_v2_swagger.json -> openapi/resources/clients/v2
 
-    Returns None if json_path does not match the expected pattern.
+    A value already in the form openapi/resources/<name>/v<N> is returned
+    unchanged. Returns None if json_path matches neither pattern.
     """
+    if _NEW_OPENAPI_PATH_RE.match(json_path):
+        return json_path
     m = _OPENAPI_PATH_RE.match(json_path)
     if not m:
         return None

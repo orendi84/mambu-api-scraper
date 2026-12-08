@@ -22,6 +22,7 @@ from mambu_api_tools.common import (
 from mambu_api_tools.fetch import (
     count_endpoints,
     derive_openapi_path,
+    fetch_resource_index,
     filter_resources,
     load_saved_output,
 )
@@ -54,6 +55,90 @@ def test_derive_openapi_path_empty_returns_none():
 def test_derive_openapi_path_no_version_returns_none():
     # Missing _vN_ segment
     assert derive_openapi_path("json/clients_swagger.json") is None
+
+
+def test_derive_openapi_path_new_style_unchanged():
+    assert derive_openapi_path("openapi/resources/clients/v2") == "openapi/resources/clients/v2"
+
+
+def test_derive_openapi_path_new_style_garbage_returns_none():
+    assert derive_openapi_path("openapi/resources/clients/v2/extra") is None
+    assert derive_openapi_path("openapi/resources/clients/vX") is None
+    assert derive_openapi_path("garbage") is None
+
+
+# ---------------------------------------------------------------------------
+# fetch_resource_index
+# ---------------------------------------------------------------------------
+
+class _FakeResp:
+    status_code = 200
+
+    def __init__(self, data):
+        self._data = data
+
+    def json(self):
+        return self._data
+
+    def raise_for_status(self):
+        pass
+
+
+class _FakeSession:
+    def __init__(self, data):
+        self._data = data
+        self.urls = []
+
+    def get(self, url, timeout=None):
+        self.urls.append(url)
+        return _FakeResp(self._data)
+
+
+def _new_entry(name="Clients", jp="openapi/resources/clients/v2"):
+    return {
+        "label": name,
+        "hashValue": name,
+        "index": 0,
+        "resourcePaths": [{"version": "v2", "jsonPath": jp}],
+    }
+
+
+def test_fetch_resource_index_requests_openapi_url():
+    s = _FakeSession([_new_entry()])
+    fetch_resource_index(s, "https://t.mambu.com")
+    assert s.urls == ["https://t.mambu.com/api/openapi/resources"]
+
+
+def test_fetch_resource_index_promotes_resource_paths_json_path():
+    out = fetch_resource_index(_FakeSession([_new_entry()]), "https://t.mambu.com")
+    assert out[0]["jsonPath"] == "openapi/resources/clients/v2"
+    assert out[0]["label"] == "Clients"
+
+
+def test_fetch_resource_index_top_level_json_path_wins():
+    entry = _new_entry()
+    entry["jsonPath"] = "json/clients_v2_swagger.json"
+    out = fetch_resource_index(_FakeSession([entry]), "https://t.mambu.com")
+    assert out[0]["jsonPath"] == "json/clients_v2_swagger.json"
+
+
+def test_fetch_resource_index_entry_with_neither_unchanged():
+    entry = {"label": "Odd", "hashValue": "Odd"}
+    out = fetch_resource_index(_FakeSession([entry]), "https://t.mambu.com")
+    assert out == [{"label": "Odd", "hashValue": "Odd"}]
+    assert "jsonPath" not in out[0]
+
+
+def test_fetch_resource_index_dict_with_items_shape():
+    s = _FakeSession({"items": [_new_entry()]})
+    out = fetch_resource_index(s, "https://t.mambu.com")
+    assert out[0]["jsonPath"] == "openapi/resources/clients/v2"
+
+
+def test_fetch_resource_index_does_not_mutate_input():
+    data = [_new_entry()]
+    fetch_resource_index(_FakeSession(data), "https://t.mambu.com")
+    assert "jsonPath" not in data[0]
 
 
 # ---------------------------------------------------------------------------

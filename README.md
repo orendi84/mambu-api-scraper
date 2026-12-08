@@ -1,6 +1,6 @@
 # Mambu API Tools
 
-Fetch, diff, and score Mambu's OpenAPI documentation. Mambu exposes per-resource OpenAPI 3.x specs through a discovery endpoint, so the tool pulls structured specs directly rather than scraping rendered HTML.
+Fetch, diff, and score Mambu's OpenAPI documentation. Mambu exposes per-resource OpenAPI 3.x specs through the `/api/openapi/resources` discovery endpoint (the Swagger v2 `/api/swagger/resources` endpoint was removed in Production), so the tool pulls structured specs directly rather than scraping rendered HTML.
 
 The package ships a single CLI, `mambu-api-tools`, with three subcommands:
 
