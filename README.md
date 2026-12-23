@@ -2,7 +2,7 @@
 
 Fetch, diff, and score Mambu's OpenAPI documentation. Mambu exposes per-resource OpenAPI 3.x specs through the `/api/openapi/resources` discovery endpoint (the Swagger v2 `/api/swagger/resources` endpoint was removed in Production), so the tool pulls structured specs directly rather than scraping rendered HTML.
 
-The package ships a single CLI, `mambu-api-tools`, with three subcommands:
+The crate ships a single CLI, `mambu-api-tools`, with three subcommands:
 
 - `fetch` queries a tenant, fetches every resource spec concurrently, and writes JSON, Markdown, and a merged OpenAPI document.
 - `diff` compares two saved snapshots and emits a structural changelog, with an optional non-zero exit code for cron automation.
@@ -10,13 +10,15 @@ The package ships a single CLI, `mambu-api-tools`, with three subcommands:
 
 ## Install
 
+Requires Rust 1.88 or newer ([rustup](https://rustup.rs)).
+
 ```bash
-python -m venv .venv
-source .venv/bin/activate
-pip install -e .
+cargo install --locked --path .
 ```
 
-This installs the `mambu-api-tools` console script.
+This installs the `mambu-api-tools` binary into `~/.cargo/bin`. To run without installing, use `cargo run --release -- <subcommand>`.
+
+HTTPS requests honor `HTTPS_PROXY` and `NO_PROXY`. Certificates are checked against the Mozilla root set built into the binary.
 
 ## fetch
 
@@ -125,37 +127,19 @@ JSON output is compact by default, which roughly halves the file size. Pass `--p
 - fetch warns if the JSON output exceeds 100 MB
 - Endpoint count per resource is logged for verification
 
-## Deprecated shim
+## Migrating from the Python version
 
-`mambu_openapi_fetcher.py` remains as a working compatibility shim. It re-exports the package's public symbols and runs the `fetch` flow, so existing callers keep working:
+The `mambu_openapi_fetcher.py` script and the `mambu_api_tools` Python package are gone. Replace `python mambu_openapi_fetcher.py <flags>` with `mambu-api-tools fetch <flags>`. Flags, environment variables, artifact names and formats are unchanged, and snapshots saved by the Python version load as before.
 
-```bash
-python mambu_openapi_fetcher.py --tenant your-tenant.mambu.com
-```
-
-Prefer the `mambu-api-tools fetch` CLI for new usage.
-
-## Running tests
+## Development
 
 ```bash
-pip install -r requirements-dev.txt
-python -m pytest
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
 ```
 
-Or with the repo's virtualenv:
-
-```bash
-venv/bin/pip install -r requirements-dev.txt
-venv/bin/python -m pytest tests/ -q
-```
-
-Lint with ruff:
-
-```bash
-venv/bin/python -m ruff check .
-```
-
-The test suite covers pure functions only, with no network calls.
+The tests make no network calls. `tests/golden/` holds the exact expected `diff` and `scorecard` output. `tests/fixtures/openapi-3.0-schema.json` is the OpenAPI Initiative's 3.0 JSON Schema (Apache 2.0), used to validate the merged document.
 
 ## License
 

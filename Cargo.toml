@@ -1,0 +1,22 @@
+[package]
+name = "mambu-api-tools"
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.88"
+description = "Fetch and render Mambu OpenAPI documentation"
+license = "MIT"
+publish = false
+
+[dependencies]
+base64 = "0.23"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+clap = { version = "4.6", features = ["derive"] }
+regex = "1"
+serde = "1"
+serde_json = { version = "1", features = ["preserve_order", "arbitrary_precision", "unbounded_depth"] }
+sha2 = "0.11"
+ureq = "3.6"
+
+[dev-dependencies]
+jsonschema = { version = "0.67", default-features = false }
+tempfile = "3"
