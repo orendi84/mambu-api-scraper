@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
+use chrono::{DateTime, NaiveDateTime, Utc};
 use ureq::config::RedirectAuthHeaders;
 
 const USER_AGENT: &str = "mambu-openapi-fetcher/1.0";
@@ -62,6 +63,25 @@ pub fn with_retries(
     }
 }
 
+/// `Retry-After` as seconds from `now`: delta-seconds or any RFC 7231 HTTP-date.
+/// Past dates give 0, unparseable values `None`.
+fn parse_retry_after(value: &str, now: DateTime<Utc>) -> Option<u64> {
+    const DATE_FORMATS: [&str; 3] = [
+        "%a, %d %b %Y %H:%M:%S GMT", // IMF-fixdate
+        "%A, %d-%b-%y %H:%M:%S GMT", // RFC 850
+        "%a %b %e %H:%M:%S %Y",      // asctime
+    ];
+    let value = value.trim();
+    if let Ok(seconds) = value.parse() {
+        return Some(seconds);
+    }
+    let date = DATE_FORMATS
+        .iter()
+        .find_map(|format| NaiveDateTime::parse_from_str(value, format).ok())?;
+    let delay = date.and_utc().timestamp() - now.timestamp();
+    Some(u64::try_from(delay).unwrap_or(0))
+}
+
 /// Basic auth header value. Latin-1 where possible, UTF-8 otherwise.
 fn basic_auth(user: &str, password: &str) -> String {
     let pair = format!("{user}:{password}");
@@ -112,7 +132,7 @@ impl UreqClient {
                     .headers()
                     .get("retry-after")
                     .and_then(|v| v.to_str().ok())
-                    .and_then(|v| v.trim().parse().ok());
+                    .and_then(|v| parse_retry_after(v, Utc::now()));
                 let status = response.status().as_u16();
                 let body = response
                     .body_mut()
@@ -172,6 +192,47 @@ mod tests {
     fn honours_retry_after_and_passes_other_statuses_through() {
         assert_eq!(run(&[429, 200], Some(7)), (Ok(200), vec![7]));
         assert_eq!(run(&[404], Some(7)), (Ok(404), vec![]));
+    }
+
+    #[test]
+    fn retries_413_only_with_retry_after() {
+        assert_eq!(run(&[413, 200], Some(7)), (Ok(200), vec![7]));
+        assert_eq!(run(&[413], None), (Ok(413), vec![]));
+    }
+
+    /// Sun, 06 Nov 1994 08:49:00 GMT, 37s before the RFC 7231 example date.
+    fn now() -> DateTime<Utc> {
+        DateTime::from_timestamp(784_111_740, 0).unwrap()
+    }
+
+    #[test]
+    fn parses_retry_after_seconds() {
+        assert_eq!(parse_retry_after("120", now()), Some(120));
+        assert_eq!(parse_retry_after(" 0 ", now()), Some(0));
+    }
+
+    #[test]
+    fn parses_retry_after_http_dates() {
+        for value in [
+            "Sun, 06 Nov 1994 08:49:37 GMT",
+            "Sunday, 06-Nov-94 08:49:37 GMT",
+            "Sun Nov  6 08:49:37 1994",
+        ] {
+            assert_eq!(parse_retry_after(value, now()), Some(37), "{value}");
+        }
+    }
+
+    #[test]
+    fn past_retry_after_date_means_no_delay() {
+        let value = "Sun, 06 Nov 1994 08:48:00 GMT";
+        assert_eq!(parse_retry_after(value, now()), Some(0));
+    }
+
+    #[test]
+    fn ignores_invalid_retry_after() {
+        for value in ["", "-1", "1.5", "soon", "Sun, 32 Nov 1994 08:49:37 GMT"] {
+            assert_eq!(parse_retry_after(value, now()), None, "{value}");
+        }
     }
 
     #[test]
